@@ -1,20 +1,100 @@
 #!/usr/bin/env bash
-# A single disposable runner verifies routing while the full hosted CI stays on.
+# Push checks from the pinned jido-ci v5 caller. Pull requests stay hosted.
 set -euo pipefail
-export MIX_ENV=test ERL_FLAGS="+S 6:6"
-case "$1" in
-  jobs) echo compile ;;
+cd "$(dirname "$0")/.."
+action=agentjido/github-actions/.github/actions/kiln-check@d38f3a637fac0fc1c86bd47cbed012a3db8195b8
+tests=(test-28-119 test-27-118 test-29-120 test-28-118)
+quality=(dialyzer docs credo compile hex-dry-run audit format unused-deps)
+root="$HOME/behavior-ci"
+
+# Never share a compiled dependency or Mix archive between toolchains.
+toolchain() {
+  local otp elixir
+  case "$1" in
+    test-27-118) otp=27.3.4.21; elixir=1.18.6-otp-27 ;;
+    test-28-118) otp=28.5.0.11; elixir=1.18.6-otp-27 ;;
+    test-28-119) otp=28.5.0.11; elixir=1.19.7-otp-28 ;;
+    test-29-120|quality) otp=29.2.1; elixir=1.20.5-otp-29 ;;
+    *) exit 2 ;;
+  esac
+  local cache="$root/$1"
+  export MIX_HOME="$cache/mix" HEX_HOME="$cache/hex" MIX_DEPS_PATH="$cache/deps"
+  export MIX_ENV=test
+  if [[ $1 == quality ]]; then export MIX_ENV=dev; fi
+  export MIX_BUILD_PATH="$PWD/_build/$1"
+  local erl_bin elixir_bin
+  erl_bin=$(mise where "erlang@$otp")
+  elixir_bin=$(mise where "elixir@$elixir")
+  export PATH="$elixir_bin/bin:$erl_bin/bin:$PATH"
+  test -x "$erl_bin/bin/erl" && test -x "$elixir_bin/bin/elixir" || exit 1
+  echo "OTP $otp / Elixir $elixir / $MIX_ENV"
+}
+
+prepare() (
+  toolchain "$1"
+  export ERL_FLAGS="+S 3:3"
+  mix local.hex --force
+  mix local.rebar --force
+  mix deps.get --check-locked
+  mix deps.compile
+  if [[ $1 == quality ]]; then
+    export ERL_FLAGS="+S 6:6"
+    mix dialyzer --plt
+    # Dialyxir creates versioned files inside both configured directories.
+    sha256sum priv/plts/core.plt/*.plt priv/plts/project.plt/*.plt \
+      priv/plts/project.plt/*.plt.hash >"$root/plts.sha256"
+  fi
+)
+
+case "${1:-}" in
+  jobs) printf '%s\n' "${tests[@]}" "${quality[@]}" ;;
   warm)
-    mix local.hex --force
-    mix local.rebar --force
-    mix deps.get --check-locked
-    mix deps.compile
+    mkdir "$root"
+    mise install erlang@27.3.4.21 erlang@28.5.0.11 erlang@29.2.1 \
+      elixir@1.18.6-otp-27 elixir@1.19.7-otp-28 elixir@1.20.5-otp-29
+    prepare quality &
+    quality_pid=$!
+    for ((i=0; i<${#tests[@]}; i+=2)); do
+      prepare "${tests[i]}" &
+      first=$!
+      prepare "${tests[i+1]}"
+      wait "$first"
+    done
+    wait "$quality_pid"
+    sha256sum --check "$root/plts.sha256"
+    git diff --quiet HEAD
     ;;
   run)
-    [[ $# == 2 && $2 == compile ]] || exit 2
-    elixir --version
-    mix compile --warnings-as-errors
-    git diff --exit-code --quiet
+    [[ $# == 2 ]] || exit 2
+    grep -Fxq "        uses: $action" .github/workflows/sprite-kiln.yml
+    export ERL_FLAGS="+S 6:6"
+    case "$2" in
+      test-*|compile)
+        lane=$2
+        if [[ $lane == compile ]]; then lane=test-29-120; fi
+        toolchain "$lane"
+        mix compile --warnings-as-errors
+        if [[ $2 != compile ]]; then
+          start=$(date +%s%3N)
+          mix test
+          printf 'tests_ms %d\n' "$(( $(date +%s%3N) - start ))" >>"$KILN_TIMINGS"
+        fi
+        ;;
+      *)
+        toolchain quality
+        case "$2" in
+          audit) mix hex.audit ;;
+          format) mix format --check-formatted ;;
+          credo) mix credo --strict ;;
+          dialyzer) sha256sum --check "$root/plts.sha256"; mix dialyzer ;;
+          unused-deps) mix deps.unlock --check-unused ;;
+          docs) mix docs -f html -f markdown ;;
+          hex-dry-run) HEX_API_KEY=dry-run mix hex.publish --dry-run --yes ;;
+          *) exit 2 ;;
+        esac
+        ;;
+    esac
+    git diff --quiet HEAD
     ;;
   *) exit 2 ;;
 esac
