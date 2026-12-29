@@ -50,11 +50,10 @@ case "${1:-}" in
   jobs) printf '%s\n' "${tests[@]}" "${quality[@]}" ;;
   warm)
     mkdir "$root"
-    # Keep errors on the isolated preparation disk until the controller removes it.
-    exec 3>&1 4>&2 >"$root/prepare.log" 2>&1
-    trap 'sleep 45' ERR
-    mise install erlang@27.3.4.21 erlang@28.5.0.11 erlang@29.2.1 \
-      elixir@1.18.6-otp-27 elixir@1.19.7-otp-28 elixir@1.20.5-otp-29
+    # mise checks each Elixir binary with the first OTP in its install command.
+    mise install erlang@27.3.4.21 elixir@1.18.6-otp-27
+    mise install erlang@28.5.0.11 elixir@1.19.7-otp-28
+    mise install erlang@29.2.1 elixir@1.20.5-otp-29
     prepare quality &
     quality_pid=$!
     for ((i=0; i<${#tests[@]}; i+=2)); do
@@ -65,8 +64,6 @@ case "${1:-}" in
     done
     wait "$quality_pid"
     sha256sum --check "$root/plts.sha256"
-    exec 1>&3 2>&4 3>&- 4>&-
-    rm -f "$root/prepare.log"
     git diff --quiet HEAD
     ;;
   run)
