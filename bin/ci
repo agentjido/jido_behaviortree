@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# A single disposable runner verifies routing while the full hosted CI stays on.
+set -euo pipefail
+export MIX_ENV=test ERL_FLAGS="+S 6:6"
+case "$1" in
+  jobs) echo compile ;;
+  warm)
+    mix local.hex --force
+    mix local.rebar --force
+    mix deps.get --check-locked
+    mix deps.compile
+    ;;
+  run)
+    [[ $# == 2 && $2 == compile ]] || exit 2
+    elixir --version
+    mix compile --warnings-as-errors
+    git diff --exit-code --quiet
+    ;;
+  *) exit 2 ;;
+esac
