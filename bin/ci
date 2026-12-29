@@ -18,7 +18,7 @@ toolchain() {
     *) exit 2 ;;
   esac
   local cache="$root/$1"
-  export MIX_HOME="$cache/mix" HEX_HOME="$cache/hex" MIX_DEPS_PATH="$cache/deps"
+  export MIX_HOME="$cache/mix" HEX_HOME="$cache/hex" MIX_DEPS_PATH="$PWD/deps/$1"
   export MIX_ENV=test
   if [[ $1 == quality ]]; then export MIX_ENV=dev; fi
   export MIX_BUILD_PATH="$PWD/_build/$1"
