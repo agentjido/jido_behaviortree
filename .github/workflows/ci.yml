@@ -41,6 +41,8 @@ jobs:
           gate="    if: github.ref == 'refs/heads/main' && github.actor_id == '$GITHUB_ACTOR_ID' && github.triggering_actor == github.actor"
           grep -Fxq "$gate" <<<"$workflow" || exit 0
           echo "native=true" >> "$GITHUB_OUTPUT"
+          printf 'Kiln runs the checks for [this commit](%s/%s/commit/%s). See [Sprite Kiln](%s/%s/actions/workflows/sprite-kiln.yml) for the result.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: CI
