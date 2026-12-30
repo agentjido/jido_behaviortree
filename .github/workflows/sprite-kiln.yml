@@ -11,10 +11,29 @@ jobs:
     name: Wake
     if: github.ref == 'refs/heads/main' && github.actor_id == '84222' && github.triggering_actor == github.actor
     runs-on: ubuntu-24.04
-    timeout-minutes: 27
+    timeout-minutes: 1
     steps:
       - name: Wake Kiln
-        run: curl --fail --silent --retry 4 --max-time 30 https://foundry--kiln-controller--default--eboss.sprites.app/status >/dev/null
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::Kiln did not accept this attempt. Run sprite-kiln doctor --live." >&2; exit 1; }
+          deadline=$((SECONDS+52))
+          timeout 20s curl --fail --silent --retry 2 --max-time 8 https://foundry--kiln-controller--default--eboss.sprites.app/status >/dev/null || fail
+          unset START_TOKEN
+          key="$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          target="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          api="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100"
+          while (( SECONDS < deadline )); do
+            if timeout 5s gh api "$api" | jq -e --arg key "$key" --arg target "$target" '
+              any(.[]; .creator.id == 84222 and .context == "sprite-kiln/admission/v1" and
+                .state == "success" and .description == ($key + " success accepted") and
+                .target_url == $target)' >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          fail
   checks:
     name: ${{ matrix.role }}
     needs: wake
