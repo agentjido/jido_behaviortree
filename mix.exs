@@ -166,7 +166,7 @@ defmodule Jido.BehaviorTree.MixProject do
       {:excoveralls, "~> 0.18.3", only: [:dev, :test]},
 
       # Zoi and Splode
-      {:zoi, "~> 0.18.11"},
+      {:zoi, "~> 0.20.1"},
       {:splode, "~> 0.3"},
 
       # Git tooling
